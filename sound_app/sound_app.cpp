@@ -41,8 +41,8 @@
 #include "ipc_udp.h"
 #include "cfg.h"
 
-#define BUFFER_SIZE (1024*30)  /* 上传60ms的数据,以441000的采样率,双通道,16bit,最大数据量:44100*2*2*60/1000=10584=10K, 给它3倍 */
-#define OPUS_BUF_SIZE (1024*5) /* 60ms的OPUS数据, 5K足够了 */
+#define BUFFER_SIZE (1024*300)  /* 上传60ms的数据,以441000的采样率,双通道,16bit,最大数据量:44100*2*2*60/1000=10584=10K, 给它3倍 */
+#define OPUS_BUF_SIZE (1024*500) /* 60ms的OPUS数据, 5K足够了 */
 
 // Global buffer to hold audio data
 static char audio_buffer[BUFFER_SIZE];
@@ -70,11 +70,16 @@ void record_callback(unsigned char *buffer, size_t size, void *user_data) {
     if (!init)
     {
         unsigned int inputSampleRate;
-        unsigned int inputChannels;
+        unsigned int inputChannels = 1; // 仅处理一个声道
         snd_pcm_format_t inputFormat;
-    
+
         get_actual_record_settings(&inputSampleRate, &inputChannels, &inputFormat);
-        init_opus_encoder(inputSampleRate, inputChannels, 60, 16000, 1);
+
+        inputSampleRate = 48000;
+        inputChannels = 1;
+        inputFormat = SND_PCM_FORMAT_S16_LE;
+
+        init_opus_encoder(inputSampleRate, inputChannels, 60, 48000, 1);
 
         // 要上传60ms的数据，计算它的大小
         g_originalPCMDataSize = inputSampleRate * 60 / 1000 * inputChannels * sizeof(opus_int16);
@@ -102,15 +107,15 @@ void record_callback(unsigned char *buffer, size_t size, void *user_data) {
                 break;
             }
             pcm2opus(g_record_buffer + i, pcmsize, g_opus_record_buffer, &opussize);
-
+            
             if (opussize) {
-#if 0
+#if 1
                 // 构造文件名
-                char filename[20];
-                snprintf(filename, sizeof(filename), "test%03d.opus", file_number);
+                char filename[30];
+                snprintf(filename, sizeof(filename), "/mnt/SDCARD/test.opus", file_number);
 
                 // 打开文件
-                FILE *file = fopen(filename, "wb");
+                FILE *file = fopen(filename, "ab");
                 if (file) {
                     // 写入Opus数据
                     fwrite(g_opus_record_buffer, 1, opussize, file);

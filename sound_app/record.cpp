@@ -121,11 +121,9 @@ void* record_audio_thread(void* arg) {
     unsigned char *buffer = NULL;
     int rc;
 
-    //sleep(1);
-
     const char *device = "default"; // Use the default PCM device
-    unsigned int sample_rate = 16000; // 44.1 kHz
-    unsigned int channels = 2; // Stereo
+    unsigned int sample_rate = 16000; 
+    unsigned int channels = 1; // 6 个声道
     snd_pcm_format_t format = SND_PCM_FORMAT_S16_LE; // 16-bit little-endian
 
     unsigned int actual_sample_rate;
@@ -139,8 +137,8 @@ void* record_audio_thread(void* arg) {
         return NULL;
     }
 
-    g_actual_record_sample_rate = actual_sample_rate;
-    g_actual_record_channels    = actual_channels;
+    g_actual_record_sample_rate = 48000;
+    g_actual_record_channels    = 1;
     g_actual_record_format      = actual_format;    
 
     // Get hardware parameters
@@ -154,7 +152,6 @@ void* record_audio_thread(void* arg) {
 
     // Calculate frame size
     size_t frame_size = snd_pcm_format_width(actual_format) / 8;
-
 
     printf("Actual recording settings:\n");
     printf("  Sample Rate: %u Hz\n", actual_sample_rate);
@@ -172,20 +169,14 @@ void* record_audio_thread(void* arg) {
         return NULL;
     }
 
-    // 降噪
-    SpeexPreprocessState *speex_states[2] = {NULL, NULL};
-    for (int i = 0; i < channels; i++) {
-        speex_states[i] = speex_preprocess_state_init(frames, sample_rate);
-        int denoise = 1;
-        int noise_suppress = -10;
-        speex_preprocess_ctl(speex_states[i], SPEEX_PREPROCESS_SET_DENOISE, &denoise);
-        speex_preprocess_ctl(speex_states[i], SPEEX_PREPROCESS_SET_NOISE_SUPPRESS, &noise_suppress);
-    }
+    // 为一个声道初始化降噪
+    // SpeexPreprocessState *speex_state = speex_preprocess_state_init(frames, sample_rate);
+    // int denoise = 1;
+    // int noise_suppress = -10;
+    // speex_preprocess_ctl(speex_state, SPEEX_PREPROCESS_SET_DENOISE, &denoise);
+    // speex_preprocess_ctl(speex_state, SPEEX_PREPROCESS_SET_NOISE_SUPPRESS, &noise_suppress);
 
-    uint16_t *channel_buffers[2];
-    for (int i = 0; i < actual_channels; i++) {
-        channel_buffers[i] = (uint16_t *)malloc(frames * sizeof(uint16_t));
-    }    
+    uint16_t *channel_buffer = (uint16_t *)malloc(frames * sizeof(uint16_t));
 
     // Recording loop
     printf("Recording started...\n");
@@ -198,33 +189,38 @@ void* record_audio_thread(void* arg) {
             fprintf(stderr, "Read error: %s\n", snd_strerror(rc));
             break;
         } else {
-#if 0            
-            // 降噪
+            // 提取一个声道的数据（这里假设提取第 0 个声道）
             for (int i = 0; i < rc; i++) {
-                for (int ch = 0; ch < actual_channels; ch++) {
-                    channel_buffers[ch][i] = buffer[i * actual_channels + ch];
-                }
+                channel_buffer[i] = ((uint16_t*)buffer)[i * channels];
             }
-    
-            for (int ch = 0; ch < actual_channels; ch++) {
-                speex_preprocess_run(speex_states[ch], (spx_int16_t *)channel_buffers[ch]);
-            }
-    
+            
+                // 打开文件
+                FILE *file = fopen("/mnt/SDCARD/test.pcm", "ab");
+                if (file) {
+                    // 写入Opus数据
+                    fwrite(channel_buffer, 1,  rc * sizeof(uint16_t), file);
+                    fclose(file);
+                } else {
+                 //   fprintf(stderr, "Failed to open file %s for writing\n", filename);
+                }      
+            // 对提取的声道数据进行降噪
+           // speex_preprocess_run(speex_state, (spx_int16_t *)channel_buffer);
+
+            // 将降噪后的数据放回 buffer 的第 0 个声道（可选，若回调需要原始数据可跳过）
             for (int i = 0; i < rc; i++) {
-                for (int ch = 0; ch < actual_channels; ch++) {
-                    buffer[i * actual_channels + ch] = channel_buffers[ch][i];
-                }
+                ((uint16_t*)buffer)[i * channels] = channel_buffer[i];
             }
-#endif
+
             // Call the callback function to return recorded audio data
-            //printf("to read %d frame, get frame, rc = %d\n", frames, rc);
             if (g_callback) {
-                g_callback(buffer, rc * frame_size * actual_channels, g_user_data);
+                g_callback((unsigned char *)channel_buffer, rc * sizeof(uint16_t), g_user_data);
             }
         }
     }
 
     // Release resources
+    free(channel_buffer);
+    //speex_preprocess_state_destroy(speex_state);
     free(buffer);
 
     // Close the PCM device when done

@@ -445,7 +445,7 @@ int main(int argc, char **argv)
 
     http_data_t http_data;
     http_data.url = "https://api.tenclass.net/xiaozhi/ota/";
-
+   // http_data.url = "http://218.90.141.146:48439/xiaozhi/ota/";
     // 替换 http_data.post 中的 uuid
     std::ostringstream post_stream;
     post_stream << R"(
@@ -521,6 +521,11 @@ int main(int argc, char **argv)
     ws_data.hostname = "api.tenclass.net";
     ws_data.port = "443";
     ws_data.path = "/xiaozhi/v1/";    
+
+      //  ws_data.hostname = "218.90.141.146";
+    //    ws_data.hostname = "home.chhdnjut.cn";
+    // ws_data.port = "48438";
+    // ws_data.path = "/xiaozhi/v1/";   
 
     websocket_set_callbacks(process_opus_data_downloaded, process_txt_data_downloaded, &ws_data);
     websocket_start();

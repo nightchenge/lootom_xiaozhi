@@ -90,8 +90,21 @@ int active_device(p_http_data_t pHttpData, char *codebuf) {
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &readBuffer);
 
+        // 启用详细模式，输出更多调试信息
+        curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
+
+        // 禁用 SSL 验证
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+
+        // 输出即将请求的 URL
+        std::cout << "Requesting URL: " << url << std::endl;
+
         // 执行请求
         res = curl_easy_perform(curl);
+
+        // 输出请求执行结果
+        std::cout << "curl_easy_perform result: " << curl_easy_strerror(res) << std::endl;
 
         // 检查请求是否成功
         if(res != CURLE_OK) {
@@ -148,6 +161,5 @@ int active_device(p_http_data_t pHttpData, char *codebuf) {
         curl_easy_cleanup(curl);
     }
     curl_global_cleanup();
-
     return ret;
 }
