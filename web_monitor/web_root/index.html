@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小智设备监控</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        .header .uptime {
+            opacity: 0.8;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        .card-header {
+            display: flex;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #eee;
+        }
+        .card-header h2 {
+            font-size: 1.2em;
+            color: #333;
+        }
+        .card-header .icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 12px;
+            font-size: 1.5em;
+        }
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid #f5f5f5;
+        }
+        .status-item:last-child {
+            border-bottom: none;
+        }
+        .status-label {
+            color: #666;
+        }
+        .status-value {
+            font-weight: 600;
+            color: #333;
+        }
+        .status-value.connected {
+            color: #22c55e;
+        }
+        .status-value.disconnected {
+            color: #ef4444;
+        }
+        .dialogue-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .dialogue-item {
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            background: #f8f9fa;
+        }
+        .dialogue-item.user {
+            background: #e3f2fd;
+            margin-left: 20px;
+        }
+        .dialogue-item.assistant {
+            background: #f3e5f5;
+            margin-right: 20px;
+        }
+        .dialogue-role {
+            font-size: 0.85em;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        .dialogue-text {
+            color: #333;
+            line-height: 1.5;
+        }
+        .dialogue-time {
+            font-size: 0.75em;
+            color: #999;
+            margin-top: 5px;
+        }
+        .log-list {
+            max-height: 400px;
+            overflow-y: auto;
+            background: #1e1e1e;
+            border-radius: 8px;
+            padding: 15px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 0.85em;
+        }
+        .log-line {
+            color: #d4d4d4;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9em;
+            margin-top: 10px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+        .empty-message {
+            text-align: center;
+            color: #999;
+            padding: 40px 20px;
+        }
+        .refresh-info {
+            text-align: center;
+            color: rgba(255,255,255,0.7);
+            margin-top: 20px;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🤖 小智设备监控</h1>
+            <div class="uptime">运行时间: <span id="uptime">--</span></div>
+        </div>
+
+        <div class="grid">
+            <!-- 设备状态卡片 -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="icon" style="background: #e0f2fe;">📱</div>
+                    <h2>设备状态</h2>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">设备状态</span>
+                    <span class="status-value" id="device-state">--</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">对话记录数</span>
+                    <span class="status-value" id="dialogue-count">--</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">更新时间</span>
+                    <span class="status-value" id="update-time">--</span>
+                </div>
+            </div>
+
+            <!-- MQTT状态卡片 -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="icon" style="background: #dcfce7;">🔗</div>
+                    <h2>MQTT 状态</h2>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">连接状态</span>
+                    <span class="status-value" id="mqtt-status">--</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">服务器地址</span>
+                    <span class="status-value" id="mqtt-host">--</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">端口</span>
+                    <span class="status-value" id="mqtt-port">--</span>
+                </div>
+            </div>
+
+            <!-- 对话记录卡片 -->
+            <div class="card" style="grid-column: span 2;">
+                <div class="card-header">
+                    <div class="icon" style="background: #fef3c7;">💬</div>
+                    <h2>对话记录</h2>
+                    <button class="btn" onclick="clearDialogues()" style="margin-left: auto;">清空记录</button>
+                </div>
+                <div class="dialogue-list" id="dialogue-list">
+                    <div class="empty-message">暂无对话记录</div>
+                </div>
+            </div>
+
+            <!-- 日志卡片 -->
+            <div class="card" style="grid-column: span 2;">
+                <div class="card-header">
+                    <div class="icon" style="background: #fce7f3;">📋</div>
+                    <h2>系统日志</h2>
+                </div>
+                <div class="log-list" id="log-list">
+                    <div class="log-line">暂无日志</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="refresh-info">
+            自动刷新间隔: 3秒 | 上次刷新: <span id="last-refresh">--</span>
+        </div>
+    </div>
+
+    <script>
+        function formatUptime(seconds) {
+            const days = Math.floor(seconds / 86400);
+            const hours = Math.floor((seconds % 86400) / 3600);
+            const mins = Math.floor((seconds % 3600) / 60);
+            const secs = seconds % 60;
+
+            let result = '';
+            if (days > 0) result += days + '天 ';
+            if (hours > 0) result += hours + '小时 ';
+            if (mins > 0) result += mins + '分 ';
+            result += secs + '秒';
+            return result;
+        }
+
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleString('zh-CN');
+        }
+
+        async function fetchStatus() {
+            try {
+                const response = await fetch('/api/status');
+                const data = await response.json();
+
+                document.getElementById('device-state').textContent = data.device_state || '--';
+                document.getElementById('uptime').textContent = formatUptime(data.uptime);
+                document.getElementById('dialogue-count').textContent = data.dialogue_count;
+                document.getElementById('update-time').textContent = formatTime(data.timestamp);
+
+                const mqttStatus = document.getElementById('mqtt-status');
+                mqttStatus.textContent = data.mqtt.status;
+                mqttStatus.className = 'status-value ' + (data.mqtt.connected ? 'connected' : 'disconnected');
+
+                document.getElementById('mqtt-host').textContent = data.mqtt.host + ':' + data.mqtt.port;
+                document.getElementById('mqtt-port').textContent = data.mqtt.port;
+
+                document.getElementById('last-refresh').textContent = new Date().toLocaleTimeString('zh-CN');
+            } catch (error) {
+                console.error('Failed to fetch status:', error);
+            }
+        }
+
+        async function fetchDialogues() {
+            try {
+                const response = await fetch('/api/dialogues');
+                const data = await response.json();
+
+                const container = document.getElementById('dialogue-list');
+
+                if (data.count === 0) {
+                    container.innerHTML = '<div class="empty-message">暂无对话记录</div>';
+                    return;
+                }
+
+                let html = '';
+                data.dialogues.forEach(item => {
+                    html += `
+                        <div class="dialogue-item ${item.role}">
+                            <div class="dialogue-role">${item.role === 'user' ? '👤 用户' : '🤖 小智'}</div>
+                            <div class="dialogue-text">${escapeHtml(item.text)}</div>
+                            <div class="dialogue-time">${formatTime(item.timestamp)}</div>
+                        </div>
+                    `;
+                });
+                container.innerHTML = html;
+            } catch (error) {
+                console.error('Failed to fetch dialogues:', error);
+            }
+        }
+
+        async function fetchLogs() {
+            try {
+                const response = await fetch('/api/logs?lines=50');
+                const data = await response.json();
+
+                const container = document.getElementById('log-list');
+
+                if (data.count === 0) {
+                    container.innerHTML = '<div class="log-line">暂无日志</div>';
+                    return;
+                }
+
+                let html = '';
+                data.logs.forEach(line => {
+                    html += `<div class="log-line">${escapeHtml(line)}</div>`;
+                });
+                container.innerHTML = html;
+            } catch (error) {
+                console.error('Failed to fetch logs:', error);
+            }
+        }
+
+        async function clearDialogues() {
+            if (!confirm('确定要清空所有对话记录吗？')) return;
+
+            try {
+                await fetch('/api/dialogues/clear', { method: 'POST' });
+                fetchDialogues();
+            } catch (error) {
+                console.error('Failed to clear dialogues:', error);
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function refreshAll() {
+            fetchStatus();
+            fetchDialogues();
+            fetchLogs();
+        }
+
+        // 初始加载
+        refreshAll();
+
+        // 自动刷新
+        setInterval(refreshAll, 3000);
+    </script>
+</body>
+</html>

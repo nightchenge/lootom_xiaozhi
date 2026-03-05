@@ -36,6 +36,7 @@
 #include <random>
 #include <sstream>
 #include <iomanip>
+#include <pthread.h>
 
 // Include nlohmann/json library
 #include "json.hpp"
@@ -43,6 +44,7 @@
 #include "http.h"
 #include "ipc_udp.h"
 #include "uuid.h"
+#include "mqtt_gui.h"
 
 #include "cfg.h"
 
@@ -83,6 +85,51 @@ static void send_device_state(void)
 {
     std::string stateString = "{\"state\":" + std::to_string(g_device_state) + "}";
     g_ipc_ep_ui->send(g_ipc_ep_ui, stateString.data(), stateString.size());
+}
+
+/**
+ * @brief 通过 MQTT 发送文本到屏幕显示，同时发送到远程监控服务器
+ *
+ * 该函数将文本内容通过 MQTT 发送到屏幕显示，
+ * 使用 DialogueData 结构体和 publish_dialogue_switch 函数。
+ * 同时将消息发送到远程监控 MQTT 服务器。
+ *
+ * @param text 要发送到屏幕的文本内容
+ * @param role 角色: "user" 表示用户, "assistant" 表示小智
+ */
+static void send_text_to_screen(const std::string& text, const std::string& role)
+{
+    printf("[DEBUG] send_text_to_screen called, text=%s, role=%s\n", text.c_str(), role.c_str());
+    try {
+        DialogueData dialogue = {
+            .status = "回复中",
+            .emotion = "happy",
+            .message = text.c_str(),
+            .role = role.c_str()
+        };
+        printf("[DEBUG] calling publish_dialogue_switch\n");
+        publish_dialogue_switch(&dialogue);
+        printf("[DEBUG] publish_dialogue_switch returned\n");
+
+        // 同步发送到远程监控服务器
+        static int cmd_id_counter = 10000;
+        char cmd_id[16];
+        snprintf(cmd_id, sizeof(cmd_id), "%d", cmd_id_counter);
+
+        if (role == "user") {
+            // 用户问题 -> asr topic
+            cmd_id_counter++;
+            publish_reply_to_remote("。", true, cmd_id);
+            snprintf(cmd_id, sizeof(cmd_id), "%d", cmd_id_counter);
+            publish_asr_to_remote(text.c_str(), true, cmd_id);
+        } else if (role == "assistant") {
+            // 小智回复 -> reply topic
+            publish_reply_to_remote(text.c_str(), false, cmd_id);
+        }
+
+    } catch (const std::exception& e) {
+        std::cerr << "Error sending text to screen: " << e.what() << std::endl;
+    }
 }
 
 static void send_stt(const std::string& text)
@@ -227,15 +274,23 @@ static void process_hello_json(const char *buffer, size_t size)
 
 static void process_other_json(const char *buffer, size_t size)
 {
+    printf("[DEBUG] process_other_json called, size=%zu\n", size);
+    printf("[DEBUG] buffer: %.*s\n", (int)size, buffer);
+
     try {
         // Parse JSON data
         json j = json::parse(buffer);
-        
-        if (!j.contains("type"))
+
+        if (!j.contains("type")) {
+            printf("[DEBUG] JSON does not contain 'type' field\n");
             return;
-        
+        }
+
+        printf("[DEBUG] type=%s\n", j["type"].dump().c_str());
+
         if (j["type"] == "tts") {
             auto state = j["state"];
+            printf("[DEBUG] tts state=%s\n", state.dump().c_str());
             if (state == "start") {
                 // 下发语音, 可以关闭录音
                 g_audio_upload_enable = 0;
@@ -253,7 +308,10 @@ static void process_other_json(const char *buffer, size_t size)
                 // 取出"text", 通知GUI
                 // {"type":"tts","state":"sentence_start","text":"1加1等于2啦~","session_id":"eae53ada"}
                 auto text = j["text"];
-                send_stt(text.get<std::string>());
+                std::string tts_text = text.get<std::string>();
+                send_stt(tts_text);
+                // 发送文本到屏幕显示
+                send_text_to_screen(tts_text, "assistant");
                 send_start_listening_req(kListeningModeAutoStop);
                 set_device_state(kDeviceStateSpeaking);
                 send_device_state();
@@ -261,7 +319,9 @@ static void process_other_json(const char *buffer, size_t size)
         } else if (j["type"] == "stt") {
             // 表示服务器端识别到了用户语音, 取出"text", 通知GUI
             auto text = j["text"];
-            send_stt(text.get<std::string>());
+            std::string stt_text = text.get<std::string>();
+            send_stt(stt_text);
+            send_text_to_screen(stt_text, "user");
         } else if (j["type"] == "llm") {
             // 有"happy"等取值
         /*
@@ -529,6 +589,12 @@ int main(int argc, char **argv)
 
     websocket_set_callbacks(process_opus_data_downloaded, process_txt_data_downloaded, &ws_data);
     websocket_start();
+
+    // 启动 MQTT GUI 线程
+    pthread_t mqtt_gui_thread;
+    if (pthread_create(&mqtt_gui_thread, NULL, mqtt_gui_init, NULL) != 0) {
+        std::cerr << "Failed to create mqtt_gui thread" << std::endl;
+    }
 
     while (1)
     {
